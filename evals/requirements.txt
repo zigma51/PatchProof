@@ -1,0 +1,4 @@
+-r ../agent/requirements.txt
+ai-evaluation==1.1.0
+litellm==1.80.0
+opentelemetry-exporter-otlp==1.45.3

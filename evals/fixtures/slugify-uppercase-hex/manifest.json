@@ -9,5 +9,6 @@
   "production_paths": ["slugify/slugify.py"],
   "suite": ["test.py", "test_release.py"],
   "independent_count": 7,
+  "reproduction_example": {"text": "&#X41;", "options": {"algorithm": "modern"}},
   "reproduction_failure": {"test": "test_uppercase_hex_reference", "expected": "a", "actual": "x41"}
 }

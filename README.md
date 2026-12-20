@@ -91,21 +91,61 @@ Before publication include a public GitHub README with exact setup, track, stack
 
 The first historical fixture uses [python-slugify PR #195](https://github.com/un33k/python-slugify/pull/195), which fixes uppercase hexadecimal character references in the modern slugification algorithm. Its MIT-licensed parent revision, report, and independent checks are pinned in `evals/fixtures/slugify-uppercase-hex/manifest.json`.
 
-### Run the verifier locally
+### Local setup
 
-Requires Python 3.12 or newer, Git, and a running Docker daemon. The initial preparation downloads the public repository and locked Python dependencies. Every subsequent check runs without network access.
+Requires Python 3.12 or newer, Git, Node.js 20.19+ or 22.12+, and a running Docker daemon. Initial preparation downloads a public repository and locked test dependencies. Subsequent Docker checks run without network access.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r server/requirements.txt pytest httpx
+pip install -r server/requirements.txt -r agent/requirements.txt pytest httpx
 python -m runner.fixture
 python -m evals.verify_demo
 python -m pytest tests -q
 ```
 
-The demo writes JSON evidence and the two prepared patches under `.local/evidence/slugify-uppercase-hex/`. The reference fix should reach `awaiting_approval`. The narrow challenge should be `blocked` by the independent examples despite passing both the reported regression and original suite.
+For autonomous repair, copy `.env.example` to `.env` and fill in your model key and model name. Future AGI trace credentials are optional. Keep the file local. For an OpenAI-compatible local endpoint set `OPENAI_BASE_URL` and the corresponding `PATCHPROOF_MODEL`. The model must support Chat Completions function tools and report token usage.
 
-Start the local API with `python -m uvicorn server.main:app --host 127.0.0.1 --port 8000`. Interactive API documentation is at <http://127.0.0.1:8000/docs>. `GET /fixtures` returns the pinned report. Submit a manual candidate to `POST /runs` with `fixture_id`, `report`, `candidate_diff` and an `Idempotency-Key` header. Poll `GET /runs/{id}`, review the diff and evidence, then submit its `verdict.digest` to `POST /runs/{id}/approve`. `GET /runs/{id}/patch` downloads the approved patch.
+```sh
+set -a
+source .env
+set +a
+python -m uvicorn server.main:app --host 127.0.0.1 --port 8000
+```
 
-This slice verifies prepared or manually submitted candidates. The autonomous model loop, model-generated regression tests, Future AGI traces, web review screen and full evaluation dataset are upcoming milestones. Independent checks currently use pytest on production code inside the disposable container, and do not yet provide a tamper-resistant verdict against intentionally hostile Python code.
+In a second terminal:
+
+```sh
+cd web
+npm ci
+npm run dev
+```
+
+Open <http://127.0.0.1:5173> for the review workspace. Interactive backend documentation is at <http://127.0.0.1:8000/docs>. Use the prepared challenge to demonstrate a real blocked verification, or the prepared reference fix to review and download the known upstream production diff. Both are labelled prepared. Autonomous repair requires a model connection and has at most two production patch attempts, 16 model calls, a 150-second default time budget and a configurable token budget. The pinned case's model-generated assertion is rendered by the host and frozen before patch generation. Independent check inputs and reference revisions are never exposed through the model's tools.
+
+The same autonomous workflow is available from the terminal while the API is running:
+
+```sh
+python -m agent
+```
+
+The run is persisted in SQLite. Review and approval are always explicit. `GET /fixtures` returns the pinned report. Submit `POST /runs` with `fixture_id`, `report`, `mode` (`autonomous`, `prepared_challenge`, `prepared_reference`, or `manual_candidate`), and an `Idempotency-Key` header. Manual candidates also require `candidate_diff`. Poll `GET /runs/{id}`, review the candidate and recorded evidence, then submit its `verdict.digest` to `POST /runs/{id}/approve`. `GET /runs/{id}/patch` downloads the approved artifact. `POST /runs/{id}/trace/retry` retries only a failed or unconfigured trace export.
+
+### Future AGI
+
+Set `FI_API_KEY`, `FI_SECRET_KEY`, and optionally `FI_PROJECT_NAME` before starting the API. The agent records step timings, tool names, check counts, model name and token usage in a local trace journal, then sends the completed trace with the traceAI SDK. Raw model prompts, output, source excerpts, patches and independent test output stay out of exported traces. Traces are visible in [Future AGI Observe](https://app.futureagi.com). A missing or failed trace is visible and retryable without repeating any verification.
+
+For source-citation faithfulness evaluation, install the compatible evaluation SDK and pass the completed autonomous run ID:
+
+```sh
+pip install -r evals/requirements.txt
+python -m evals.score_run <run-id>
+```
+
+This uses the local Future AGI faithfulness metric (approximate word-overlap scoring without optional NLI dependencies). It saves the results alongside deterministic verification counts under `.local/evaluation/`. The metric is advisory and cannot authorize a patch.
+
+### Current verification status
+
+The prepared demo and backend integration tests exercise the pinned 105-test baseline, a reproduced failure, a seven-case independent suite, candidate rejection, digest-bound approval and patch export. The autonomous control loop is tested with a scripted function-calling model that proposes a deliberately narrow first patch and then repairs it. The model transport and traceAI exporter can also be tested against a local HTTP endpoint. These are integration tests and prepared workflows. A live model repair and delivery to the Future AGI dashboard require actual credentials. The full 12-case development/holdout dataset and adversarial report-integrity checks remain future milestones.
+
+`.local/` holds the reference checkout, generated evidence, patch artifacts, databases, screenshots and trace journals. The initial fixture's independent cases run using pytest inside disposable containers; this verifier does not yet provide a tamper-resistant verdict against intentionally hostile Python code.

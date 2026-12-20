@@ -109,7 +109,8 @@ class DockerRunner:
         if fingerprint != fixture_fingerprint(fixture):
             raise RuntimeError('Fixture image does not match the current pinned checks; rebuild it')
 
-    def check(self, phase: str, files: dict[str, bytes] | None = None) -> Check:
+    def check(self, phase: str, files: dict[str, bytes] | None = None,
+              regression_source: str | None = None) -> Check:
         targets = {'baseline': self.fixture['suite'], 'reproduction': ['/checks/regression.py'],
                    'regression': ['/checks/regression.py'], 'suite': self.fixture['suite'],
                    'independent': ['/checks/independent.py']}[phase]
@@ -126,6 +127,11 @@ class DockerRunner:
                                '--user', '10001:10001', '--log-driver', 'none', self.image, *targets)
             with tempfile.TemporaryDirectory(prefix='patchproof-check-') as directory:
                 scratch = Path(directory)
+                if regression_source is not None and phase in ('regression', 'reproduction'):
+                    test_file = scratch / 'regression.py'
+                    test_file.write_text(regression_source)
+                    test_file.chmod(0o444)
+                    docker('cp', str(test_file), f'{container}:/checks/regression.py')
                 for path, content in (files or {}).items():
                     if path not in self.fixture['production_paths']:
                         raise ValueError('Disallowed production path')

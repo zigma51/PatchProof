@@ -1,0 +1,2 @@
+openai==1.109.1
+fi-instrumentation-otel==1.5.2

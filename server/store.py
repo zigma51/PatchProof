@@ -23,7 +23,7 @@ class Conflict(ValueError):
 
 
 class Store:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, recover=True):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.transaction() as db:
@@ -33,6 +33,8 @@ class Store:
                     request_hash TEXT NOT NULL, fixture_id TEXT NOT NULL,
                     report TEXT NOT NULL, candidate_diff TEXT NOT NULL, revision TEXT NOT NULL,
                     state TEXT NOT NULL, reason TEXT, verdict TEXT,
+                    mode TEXT NOT NULL DEFAULT 'manual_candidate', model TEXT, prompt_version TEXT,
+                    trace TEXT, trace_journal TEXT,
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS events (
@@ -41,8 +43,14 @@ class Store:
                     FOREIGN KEY (run_id) REFERENCES runs(id)
                 );
             ''')
-            for row in db.execute("SELECT id FROM runs WHERE state IN ('received', 'verification')"):
-                self.set_state(db, row['id'], 'incomplete', 'Worker interrupted by server restart')
+            columns = {row['name'] for row in db.execute('PRAGMA table_info(runs)')}
+            for column, definition in {'mode': "TEXT NOT NULL DEFAULT 'manual_candidate'", 'model': 'TEXT',
+                                       'prompt_version': 'TEXT', 'trace': 'TEXT', 'trace_journal': 'TEXT'}.items():
+                if column not in columns:
+                    db.execute(f'ALTER TABLE runs ADD COLUMN {column} {definition}')
+            if recover:
+                for row in db.execute("SELECT id FROM runs WHERE state IN ('received', 'verification', 'baseline', 'investigation', 'candidate', 'reproduction')"):
+                    self.set_state(db, row['id'], 'incomplete', 'Worker interrupted by server restart')
 
     @contextmanager
     def transaction(self):
@@ -68,8 +76,9 @@ class Store:
                    (state, reason, timestamp(), run_id))
         self.event(db, run_id, state, {'reason': reason})
 
-    def create(self, key, fixture, report, diff):
-        request_hash = hashlib.sha256(json.dumps([fixture['id'], report, diff]).encode()).hexdigest()
+    def create(self, key, fixture, report, diff, mode='manual_candidate'):
+        payload = [fixture['id'], report, diff] if mode == 'manual_candidate' else [fixture['id'], report, diff, mode]
+        request_hash = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
         with self.transaction() as db:
             row = db.execute('SELECT id, request_hash FROM runs WHERE idempotency_key=?', (key,)).fetchone()
             if row:
@@ -79,10 +88,10 @@ class Store:
             run_id = str(uuid.uuid4())
             now = timestamp()
             db.execute('''INSERT INTO runs (id, idempotency_key, request_hash, fixture_id, report,
-                          candidate_diff, revision, state, created_at, updated_at)
-                          VALUES (?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)''',
-                       (run_id, key, request_hash, fixture['id'], report, diff, fixture['revision'], now, now))
-            self.event(db, run_id, 'received', {'mode': 'manual_candidate'})
+                          candidate_diff, revision, mode, state, created_at, updated_at)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)''',
+                       (run_id, key, request_hash, fixture['id'], report, diff or '', fixture['revision'], mode, now, now))
+            self.event(db, run_id, 'received', {'mode': mode})
             return run_id, True
 
     @staticmethod
@@ -95,27 +104,60 @@ class Store:
     def get(self, run_id):
         with self.transaction() as db:
             result = dict(self.row(db, run_id))
-            for key in ('idempotency_key', 'request_hash'):
+            for key in ('idempotency_key', 'request_hash', 'trace_journal'):
                 result.pop(key)
             result['verdict'] = json.loads(result['verdict']) if result['verdict'] else None
+            result['trace'] = json.loads(result['trace']) if result['trace'] else None
             result['events'] = [{**dict(row), 'data': json.loads(row['data'])} for row in db.execute(
                 'SELECT id, phase, data, created_at FROM events WHERE run_id=? ORDER BY id', (run_id,))]
             return result
 
-    def start(self, run_id):
+    def start(self, run_id, *, autonomous=False):
         with self.transaction() as db:
             if self.row(db, run_id)['state'] != 'received':
                 raise Conflict('Run has already started')
-            self.set_state(db, run_id, 'verification')
+            self.set_state(db, run_id, 'baseline' if autonomous else 'verification')
 
     def record(self, run_id, check):
         with self.transaction() as db:
             self.event(db, run_id, check.phase, check.to_dict())
 
-    def finish(self, run_id, verdict):
+    def record_agent_event(self, run_id, phase, data):
+        transitions = {'baseline': 'investigation', 'hypothesis': 'investigation', 'reproduction': 'reproduction',
+                       'test_frozen': 'investigation', 'candidate': 'candidate', 'regression': 'verification',
+                       'candidate_rejected': 'investigation'}
+        with self.transaction() as db:
+            if phase in transitions:
+                db.execute('UPDATE runs SET state=?, updated_at=? WHERE id=?', (transitions[phase], timestamp(), run_id))
+            if phase == 'candidate':
+                db.execute('UPDATE runs SET candidate_diff=? WHERE id=?', (data['diff'], run_id))
+            if phase == 'agent_started':
+                db.execute('UPDATE runs SET model=?, prompt_version=? WHERE id=?',
+                           (data['model'], data['prompt_version'], run_id))
+            self.event(db, run_id, phase, data)
+
+    def finish(self, run_id, verdict, repair=None):
         with self.transaction() as db:
             db.execute('UPDATE runs SET verdict=? WHERE id=?', (json.dumps(verdict.to_dict()), run_id))
+            if repair is not None:
+                db.execute('''UPDATE runs SET candidate_diff=?, model=?, prompt_version=?, trace=?, trace_journal=?
+                              WHERE id=?''', (repair.diff, repair.model, repair.prompt_version,
+                                              json.dumps(repair.trace), json.dumps(repair.journal), run_id))
             self.set_state(db, run_id, verdict.state, verdict.reason)
+
+    def trace_journal(self, run_id):
+        with self.transaction() as db:
+            row = self.row(db, run_id)
+            if not row['trace_journal'] or not row['trace']:
+                raise Conflict('No completed agent trace to retry')
+            if not json.loads(row['trace'])['retryable']:
+                raise Conflict('Trace was already sent')
+            return json.loads(row['trace_journal'])
+
+    def update_trace(self, run_id, status):
+        with self.transaction() as db:
+            db.execute('UPDATE runs SET trace=?, updated_at=? WHERE id=?', (json.dumps(status), timestamp(), run_id))
+            self.event(db, run_id, 'trace_retry', status)
 
     def check_digest(self, row, reviewed_digest):
         result = json.loads(row['verdict'])
@@ -124,7 +166,7 @@ class Store:
                 or result['image'] != DockerRunner(fixture).image):
             raise Conflict('The fixture or environment changed; verification must be repeated')
         checks = [Check(**{k: v for k, v in check.items() if k != 'passed'}) for check in result['checks']]
-        expected = approval_digest(fixture, result['image'], row['candidate_diff'], checks)
+        expected = approval_digest(fixture, result['image'], row['candidate_diff'], checks, result.get('regression_source'))
         if not hmac.compare_digest(reviewed_digest, expected) or not hmac.compare_digest(result['digest'], expected):
             raise Conflict('Reviewed digest does not match the verified artifact')
 
