@@ -1,0 +1,13 @@
+{
+  "id": "slugify-uppercase-hex",
+  "repository": "https://github.com/un33k/python-slugify.git",
+  "report_url": "https://github.com/un33k/python-slugify/pull/195",
+  "license": "MIT",
+  "revision": "bc388221e3b48a0d33fc64090acb3985ba955fdf",
+  "reference_revision": "df37f92c5329eaf28328e88d0da0a7a93709e37a",
+  "report": "Modern slugification should decode uppercase X hexadecimal HTML character references as well as lowercase x. For example, slugify('&#X41;', algorithm='modern') should return 'a'. Legacy mode and hexadecimal=False must keep their existing behavior.",
+  "production_paths": ["slugify/slugify.py"],
+  "suite": ["test.py", "test_release.py"],
+  "independent_count": 7,
+  "reproduction_failure": {"test": "test_uppercase_hex_reference", "expected": "a", "actual": "x41"}
+}

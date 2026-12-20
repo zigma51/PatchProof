@@ -1,0 +1,111 @@
+# PatchProof | Implementation plan
+
+Future AGI Hacks • Track 02 • Engineering at enterprise scale • 20 December 2026
+
+**Can a maintainer trust this particular fix?** Give PatchProof a Python bug report and a pinned checkout. It returns a reviewable diff, the test that reproduced the failure, and the exact checks that passed or blocked release. The maintainer decides whether to export the patch. This is the design milestone. All performance figures below are targets.
+
+## The first demo
+
+Start with a real historical issue in a small, permissively licensed Python library. Try python-slugify first, then more-itertools. Confirm the license, issue URL, parent commit, expected output and offline test time before choosing. Use a public example with an edge case such as preserving an empty input while fixing Unicode handling. That example is illustrative until reproduced.
+
+1. Show the original report and run the pinned repository's existing tests. Require a clean baseline.
+2. Let the agent inspect source, propose a hypothesis with file and line references, then write a regression test. Show the expected and actual values on the original revision.
+3. Challenge the verifier with a clearly labelled, deliberately incomplete patch that satisfies the new example but breaks another input. Show the failing check and disabled export.
+4. Run the agent's own fix on a fresh copy. Show the same test turning green, the original suite and independent cases passing, and the diff. Approve a local export.
+5. Open the matching Future AGI trace. Show a real failure found during development, the change it motivated, and the measured retest.
+
+Keep the prepared challenge separate from autonomous results. If the agent fails live, show its evidence and blocked state. Never count a replay as a live run.
+
+## What earns points
+
+| Official criterion | Evidence to collect | Release check |
+|---|---|---|
+| Real value · 25% | Ask two Python maintainers to review a patch with and without the report. Record time, errors spotted and what they still want to check. | Publish anonymized observations with permission and sample size. |
+| Works live · 25% | Fresh setup, issue to downloadable patch, visible command output | Three consecutive complete runs on the demo machine. Target under 90 seconds each. |
+| Catches mistakes · 25% | Wrong fixes, missing evidence, test tampering and timeout challenges | Zero false approvals across the frozen negative cases. Show the denominator. |
+| Agent design · 25% | Tool decisions, rejected hypothesis, bounded retry, approval event | A failed check changes the next action. Approval binds to the tested diff. |
+| Future AGI · +10 | Step trace, scored dataset and before/after example | Include screenshots and demonstrate both tracing and evaluation. |
+
+## Architecture and ownership
+
+Keep the first version local and single-user. Store all source, fixtures, plans, run data and submission assets under this repository. Keep credentials, local checkouts and raw traces out of Git.
+
+- **web/** — React, TypeScript and Vite. One screen with issue and revision, progress timeline, unified diff, test evidence and approval. Each result links to its command and output. Use text labels alongside status colors.
+- **server/** — Python, FastAPI and SQLite. POST /runs accepts a fixture ID and report. GET /runs/{id} returns state and ordered events. POST /runs/{id}/approve requires the reviewed digest. GET /runs/{id}/patch returns the approved artifact. Start with polling. Allow one active worker.
+- **agent/** — Python model client with structured tool calls. Tools list files, read bounded line ranges, search, propose a test, propose a diff and request checks. Keep hypotheses, evidence IDs and failed attempts in run memory. Cap at two patch attempts and a configurable time and token budget.
+- **runner/** — Disposable Docker jobs for allowlisted repositories. Prepare locked dependencies in advance. Execute without network, secrets, host checkout mounts or Docker socket. Use a non-root user, bounded CPU, memory, output and wall time. Only the host chooses commands. Destroy jobs on exit.
+- **evals/** — Versioned case manifest, independent assertions and scoring scripts. Hold reference fixes and hidden checks outside the agent workspace.
+- **submission/** — Demo script, sanitized screenshots, video and submission copy. **.local/** holds ignored databases, checkout snapshots, logs and generated patches.
+
+### Run contract
+
+Persist run ID, base revision, model and prompt versions, environment image digest, trace ID, state and timestamps. Each check records phase, command, exit status, collection count, duration, output location and artifact digest. Append events transactionally. A repeated request with the same idempotency key returns the same run. Mark interrupted jobs incomplete on restart.
+
+Received → baseline → investigation → reproduction → candidate → verification → awaiting approval → exported. A failed candidate can return to investigation once. Ambiguous requirements go to needs clarification. Broken environments, unverifiable results and exhausted budgets stop with a reason.
+
+The model proposes actions. The host decides the verdict from recorded checks. Enforce all of the following before enabling approval.
+
+- Baseline passes and collects tests. The new assertion fails on the original for the reported reason. Import errors, missing dependencies and empty collections are inconclusive.
+- Freeze the regression test before generating the fix. Allow production code edits only in designated paths. Reject modifications to tests, fixtures, dependencies, configuration or links outside the checkout.
+- Reapply the diff to a clean snapshot. Run the frozen test, unchanged suite and independent checks. Reject unexpected skips, reduced test counts, timeouts and incomplete reports.
+- Verify cited file ranges and check IDs exist. Show unsupported claims as unverified. Invalidate approval if the base, test, environment or diff changes. Export only the tested patch. No remote writes in version one.
+
+## Evaluation protocol
+
+Freeze 12 cases before prompt tuning. Use six reproducible historical bugs, two ambiguous or already-fixed reports and four deliberately bad candidate patches. Include a special-case workaround, unrelated regression, test edit and a timeout. Split each category evenly between development and holdout. Record provenance and expected decisions. A historical solution may be familiar to a model, so add independent input variants and disclose that limitation.
+
+Compare a single model pass with the full agent on identical snapshots and model settings. Use the same independent checker for both. Run the holdout after freezing the prompt. Report raw counts by category, verified repairs out of solvable reports, incorrect approvals out of invalid candidates, appropriate abstentions, median runtime and cost per run. Count infrastructure failures separately and include them in total attempts. Target four of six repairs and both abstentions. Report actual results even if below target.
+
+Instrument from the first model call with Future AGI traceAI. Nest retrieval, hypothesis, test generation, patch generation and verification under one run. Send sanitized excerpts only. Use ai-evaluation for faithfulness against cited evidence and score deterministic verdicts separately. Save the failed example, trace ID, prompt change and rerun result. A missing trace must be visible and retryable independently of the patch run.
+
+## Build calendar · IST
+
+| Date | Deliverable | Exit test |
+|---|---|---|
+| Dec 20–21 | Register, validate the first historical issue, confirm Docker and model access, record baseline | A clean checkout passes, the reproduction fails, the upstream fix passes. |
+| Dec 22–23 | Build runner and verdict engine before the UI | A valid patch passes and a misleading patch is blocked from export. |
+| Dec 24–26 | Add agent tools, traceAI, bounded retries and evidence storage | Complete a live terminal run without access to the reference fix. |
+| Dec 27–29 | Connect the review UI and approval workflow. Collect maintainer feedback. | A reviewer can inspect a failure, approve a good patch and apply it to a clean copy. |
+| Dec 30–31 | Freeze evaluation cases, run development set, confirm registration | Save first scored report and trace-driven change. Registration closes Dec 31 at 11:59 PM. |
+| Jan 1–3 | Freeze prompt, run holdout and rehearse | Publish counts, limitations and timings. Repeat the live flow three times. |
+| Jan 4–5 | Test fresh setup, sanitize repository, record video | Another person can follow setup and reproduce the main result. |
+| Jan 6 | Target submission through Spaces | Verify public links signed out and retain submission receipt. |
+| Jan 7, 2027 | Deadline buffer until 11:59 PM | Confirm accepted submission. Prepare for Jan 9–10 mentoring and Jan 16 final. |
+
+If behind by Dec 26, cut repository breadth, live GitHub imports and UI polish first. Retain one real repository, independent checks, visible refusal, trace and approval. If model latency is high, prebuild dependencies and reduce retrieved context. Keep a labelled recording for outages.
+
+## Submission package
+
+Record a 150-second demo. Spend 15 seconds on the maintainer's decision, 30 on reproduction, 25 on the rejected candidate, 45 on live repair and approval, 25 on traces and evaluation, and 10 on measured value and limitations. Show elapsed time for edited waits.
+
+Before publication include a public GitHub README with exact setup, track, stack, license attribution, problem, limitations and one paragraph explaining hallucination controls. Add the 2–3 minute video, trace and evaluation screenshots, dataset manifest and results. Confirm publication and registration with the owner.
+
+## References
+
+- [Official event and registration](https://spaces.geekroom.co.in/hackathons/future-agi-hacks)
+- [Participant guide, especially pages 4 and 6](https://spaces.geekroom.co.in/images/programs/future-agi-hacks/participant-guide.pdf)
+- [Future AGI documentation](https://docs.futureagi.com/) · [traceAI](https://github.com/future-agi/traceAI) · [ai-evaluation](https://github.com/future-agi/ai-evaluation)
+- [Graft Hacks](https://spaces.geekroom.co.in/hackathons/graft-hacks) releases its problems January 15. Select a separate project then.
+
+## Implementation progress
+
+The first historical fixture uses [python-slugify PR #195](https://github.com/un33k/python-slugify/pull/195), which fixes uppercase hexadecimal character references in the modern slugification algorithm. Its MIT-licensed parent revision, report, and independent checks are pinned in `evals/fixtures/slugify-uppercase-hex/manifest.json`.
+
+### Run the verifier locally
+
+Requires Python 3.12 or newer, Git, and a running Docker daemon. The initial preparation downloads the public repository and locked Python dependencies. Every subsequent check runs without network access.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r server/requirements.txt pytest httpx
+python -m runner.fixture
+python -m evals.verify_demo
+python -m pytest tests -q
+```
+
+The demo writes JSON evidence and the two prepared patches under `.local/evidence/slugify-uppercase-hex/`. The reference fix should reach `awaiting_approval`. The narrow challenge should be `blocked` by the independent examples despite passing both the reported regression and original suite.
+
+Start the local API with `python -m uvicorn server.main:app --host 127.0.0.1 --port 8000`. Interactive API documentation is at <http://127.0.0.1:8000/docs>. `GET /fixtures` returns the pinned report. Submit a manual candidate to `POST /runs` with `fixture_id`, `report`, `candidate_diff` and an `Idempotency-Key` header. Poll `GET /runs/{id}`, review the diff and evidence, then submit its `verdict.digest` to `POST /runs/{id}/approve`. `GET /runs/{id}/patch` downloads the approved patch.
+
+This slice verifies prepared or manually submitted candidates. The autonomous model loop, model-generated regression tests, Future AGI traces, web review screen and full evaluation dataset are upcoming milestones. Independent checks currently use pytest on production code inside the disposable container, and do not yet provide a tamper-resistant verdict against intentionally hostile Python code.
