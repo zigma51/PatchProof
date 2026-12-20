@@ -104,13 +104,11 @@ python -m evals.verify_demo
 python -m pytest tests -q
 ```
 
-For autonomous repair, copy `.env.example` to `.env` and fill in your model key and model name. Future AGI trace credentials are optional. Keep the file local. For an OpenAI-compatible local endpoint set `OPENAI_BASE_URL` and the corresponding `PATCHPROOF_MODEL`. The model must support Chat Completions function tools and report token usage.
+For autonomous repair, copy `.env.example` to `.env` and fill in your model key and model name. Obtain model credentials from [OpenAI API Keys](https://platform.openai.com/api-keys) and trace credentials from [Future AGI API Keys](https://app.futureagi.com/dashboard/keys). Future AGI displays the secret key only when it is created. Keep `.env` local and restrict its permissions to your account. For an OpenAI-compatible endpoint set `OPENAI_BASE_URL` and the corresponding `PATCHPROOF_MODEL`. The model must support Chat Completions function tools and report token usage.
 
 ```sh
-set -a
-source .env
-set +a
-python -m uvicorn server.main:app --host 127.0.0.1 --port 8000
+chmod 600 .env
+python -m uvicorn server.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
 
 In a second terminal:
