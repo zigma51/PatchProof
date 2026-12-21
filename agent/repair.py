@@ -26,8 +26,12 @@ class RepairResult:
 def generate_test(fixture, text, options, expected):
     # The fixture's reported example is a host-owned contract. Generate Python from literal values.
     example = fixture['reproduction_example']
-    if text != example['text'] or options != example['options'] or expected != fixture['reproduction_failure']['expected']:
-        raise ToolError('The assertion must reproduce the exact reported example and expected value')
+    defaults = {'algorithm': 'legacy', 'allow_unicode': False, 'hexadecimal': True, 'lowercase': True}
+    expected_value = fixture['reproduction_failure']['expected']
+    if (text != example['text'] or not isinstance(options, dict) or not options.keys() <= defaults.keys()
+            or {**defaults, **options} != {**defaults, **example['options']} or expected != expected_value):
+        raise ToolError('Use the reported assertion exactly: ' + json.dumps({**example, 'expected': expected_value}))
+    options = example['options']
     return ('from slugify import slugify\n\n\n'
             'def test_uppercase_hex_reference():\n'
             f'    actual = slugify({text!r}, **{options!r})\n'

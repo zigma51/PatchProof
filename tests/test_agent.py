@@ -12,6 +12,14 @@ from server.main import create_app
 from tests.test_verification import wait_for_verdict
 
 
+def test_regression_accepts_explicit_default_options():
+    from agent.repair import generate_test
+    fixture = load_fixture()
+    minimal = generate_test(fixture, '&#X41;', {'algorithm': 'modern'}, 'a')
+    assert generate_test(fixture, '&#X41;', {'algorithm': 'modern', 'allow_unicode': False,
+                                             'hexadecimal': True, 'lowercase': True}, 'a') == minimal
+
+
 class ScriptedModel:
     name = 'scripted-test-model'
 
