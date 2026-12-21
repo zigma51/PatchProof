@@ -172,6 +172,9 @@ class Repair:
             estimate = len(json.dumps([messages, TOOLS], ensure_ascii=False).encode())
             budget = self.token_budget - self.tokens - estimate - 256
             if budget < 128:
+                if self.diff and self.attempts > self.verified_attempts:
+                    self.dispatch('request_checks', {})
+                    return self.verdict
                 raise ModelUnavailable('Repair token budget exhausted')
             with self.trace.step('model.call', 'llm', turn=turn + 1, model=self.model_name) as attributes:
                 reply = self.model.complete(messages, TOOLS, max_tokens=budget, timeout=min(remaining, 45))
@@ -201,6 +204,9 @@ class Repair:
                     return self.verdict
             if len(reply.calls) > 8:
                 raise ModelUnavailable('Model exceeded the per-turn tool-call limit')
+        if self.diff and self.attempts > self.verified_attempts:
+            self.dispatch('request_checks', {})
+            return self.verdict
         return Verdict('blocked', 'Repair tool-call budget exhausted',
                        self.verdict.checks if self.verdict else self.public_checks(), regression_source=self.regression)
 

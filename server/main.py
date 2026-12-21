@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
+import os
 from threading import Lock
 from typing import Literal
 
@@ -73,7 +74,8 @@ def create_app(database: Path = LOCAL / 'runs.sqlite3', *, model_factory=None) -
     @app.get('/config')
     def config():
         return {'model': configured_model(), 'model_configured': model_configured() or model_factory is not None,
-                'trace_configured': trace_configured()}
+                'trace_configured': trace_configured(),
+                'trace_dashboard_url': os.getenv('FI_DASHBOARD_URL', 'https://app.futureagi.com')}
 
     @app.post('/runs', status_code=202)
     def create_run(request: RunRequest, idempotency_key: str = Header(min_length=1, max_length=200)):

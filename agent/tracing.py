@@ -65,7 +65,7 @@ def export_trace(journal: dict, *, retry=False, exporter=None) -> dict:
                 return self.delegate.force_flush(timeout_millis)
 
         if exporter is None:
-            base = os.getenv('FI_BASE_URL', 'https://api.futureagi.com').rstrip('/')
+            base = (os.getenv('FI_TRACES_URL') or os.getenv('FI_BASE_URL', 'https://api.futureagi.com')).rstrip('/')
             exporter = OTLPSpanExporter(endpoint=base + '/tracer/v1/traces', timeout=8, headers={
                 'X-Api-Key': os.environ['FI_API_KEY'], 'X-Secret-Key': os.environ['FI_SECRET_KEY']})
         tracking = TrackingExporter(exporter)

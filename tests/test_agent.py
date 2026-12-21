@@ -89,6 +89,25 @@ def test_autonomous_retry_and_approval(tmp_path, monkeypatch):
         assert client.get(f'/runs/{run_id}/patch').text == result['candidate_diff']
 
 
+def test_pending_candidate_is_verified_when_model_budget_runs_out(monkeypatch):
+    from agent.repair import Repair
+    monkeypatch.delenv('FI_API_KEY', raising=False)
+    monkeypatch.delenv('FI_SECRET_KEY', raising=False)
+    fixture = load_fixture()
+    events = []
+
+    def emit(phase, data):
+        events.append(phase)
+        if phase == 'candidate':
+            repair.token_budget = repair.tokens
+
+    repair = Repair(fixture, fixture['report'], 'budget-test', emit, model=ScriptedModel())
+    result = repair.run()
+    assert result.verdict.state == 'blocked'
+    assert result.verdict.checks[-1].phase == 'independent'
+    assert 'candidate_rejected' in events
+
+
 def test_traceai_spans_have_one_parent():
     journal = TraceJournal('verification-test', 'scripted-test-model', 'repair-v1')
     with journal.step('model.call', 'llm', total_tokens=42):
@@ -156,6 +175,7 @@ def test_openai_transport_and_future_agi_http_export(monkeypatch):
         assert result.calls[0].name == 'list_files' and result.tokens == 30
         assert requests[0][1]['parallel_tool_calls'] is False
         monkeypatch.setenv('FI_BASE_URL', base_url)
+        monkeypatch.setenv('FI_TRACES_URL', base_url)
         monkeypatch.setenv('FI_API_KEY', 'test-key')
         monkeypatch.setenv('FI_SECRET_KEY', 'test-secret')
         journal = TraceJournal('http-test', 'test-model', 'repair-v1')

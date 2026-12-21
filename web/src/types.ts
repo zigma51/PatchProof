@@ -1,6 +1,6 @@
 export type Mode = 'autonomous' | 'prepared_challenge' | 'prepared_reference' | 'manual_candidate';
 export interface Fixture { id: string; repository: string; report_url: string; revision: string; report: string; license: string }
-export interface Config { model: string; model_configured: boolean; trace_configured: boolean }
+export interface Config { model: string; model_configured: boolean; trace_configured: boolean; trace_dashboard_url: string }
 export interface Check { phase: string; command: string[]; exit_code: number | null; duration: number; output: string; tests: string[]; failures: string[]; skipped: string[]; errors: string[]; incomplete: string | null; passed: boolean; report_digest: string | null; attempt?: number }
 export interface Citation { id: string; path: string; start: number; end: number }
 export interface EventData { mode?: Mode; summary?: string; citations?: Citation[]; reason?: string; source?: string; expected?: string; actual?: string; diff?: string; attempt?: number; id?: string; path?: string; start?: number; end?: number; excerpt?: string; status?: string; trace_id?: string; model?: string; tokens?: number; turn?: number; total_tokens?: number; tool?: string; count?: number }
